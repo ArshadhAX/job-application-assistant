@@ -50,7 +50,15 @@ def to_pdf(docx_path):
     subprocess.run(["powershell", "-NoProfile", "-File", str(ps1), str(docx_path)], check=True, capture_output=True)
 
 
+def set_text(p, text):
+    """Replace the whole paragraph, keeping the look of its first words."""
+    p.runs[0].text = text
+    for r in p.runs[1:]:
+        r.text = ""
+
+
 def main(spec_path):
+    sys.stdout.reconfigure(encoding="utf-8")  # names and titles in any alphabet
     if spec_path == "--accent":  # re-colour existing tailored CVs: build_cv.py --accent a.docx b.docx
         for f in sys.argv[2:]:
             d = docx.Document(f)
@@ -66,31 +74,25 @@ def main(spec_path):
     paras = d.paragraphs
     # headline sits in the first run of paragraph 1 (the line under the name)
     paras[1].runs[0].text = spec["headline"]
-    # summary paragraphs follow the first heading in cv_headings; they are the long ones
+    # the summary is the paragraph under the first heading in cv_headings
     start = next((i for i, p in enumerate(paras) if p.text.strip().lower() == HEADINGS[0]), None)
     if start is None:
         sys.exit(f"no heading '{config.load()['cv_headings'][0]}' in the CV: set cv_headings in config.json to the headings your CV uses")
-    first = True
-    for p in paras[start + 1:]:
-        if p.text.strip().lower() in HEADINGS[1:]:
-            break
-        if p.runs and len(p.runs[0].text) > 150:
-            if first:
-                p.runs[0].text = spec["summary"]
-                first = False
-            else:
-                p.runs[0].text = ""
-    if first:
+    after = [p for p in paras[start + 1:] if p.text.strip()]
+    if not after or not after[0].runs or after[0].text.strip().lower() in HEADINGS:
         sys.exit("summary paragraph not found")
+    set_text(after[0], spec["summary"])
+    for p in after[1:]:  # a summary may go on for more long paragraphs; the first short line ends it, whatever its heading is called
+        if len(p.text) <= 150 or p.text.strip().lower() in HEADINGS:
+            break
+        set_text(p, "")
     # optional bullet rewrites: [{"old": "<start of the original bullet>", "new": "<reworded bullet>"}]
     # Use only to put the job's own wording on things the candidate really did; never to add facts.
     for edit in spec.get("bullets", []):
         hits = [p for p in d.paragraphs if p.text.strip().startswith(edit["old"].strip())]
         if len(hits) != 1:
             sys.exit(f"bullet not found or ambiguous ({len(hits)} matches): {edit['old'][:60]!r}")
-        hits[0].runs[0].text = edit["new"]
-        for r in hits[0].runs[1:]:
-            r.text = ""
+        set_text(hits[0], edit["new"])
     accent(d)
     out = pathlib.Path(spec["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -100,8 +102,8 @@ def main(spec_path):
     print(out.with_suffix(".pdf"))
     # fact-check against the base CV before anyone uses it (see verify_cv.py)
     v = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("verify_cv.py")), spec["base"], str(out)],
-                       capture_output=True, text=True)
-    print(v.stdout)
+                       capture_output=True, text=True, encoding="utf-8")
+    print(v.stdout, v.stderr)
     if v.returncode:
         sys.exit("CV FAILED the fact check: fix the spec and rebuild; do not use or list this CV")
 

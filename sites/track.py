@@ -138,6 +138,17 @@ def visit(url):
         last_visit[parts.netloc] = time.monotonic()
 
 
+def plain_address(url):
+    """The address with letters such as ö written the way the web sends them."""
+    parts = urllib.parse.urlsplit(url)
+    try:
+        host = parts.netloc.encode("idna").decode() if not parts.netloc.isascii() else parts.netloc
+    except UnicodeError:
+        raise Problem("this is not a public web address, or the site does not exist")
+    quote = lambda text: urllib.parse.quote(text, safe="%/:=&?~#+!$,;'@()*[]|{}")
+    return urllib.parse.urlunsplit((parts.scheme, host, quote(parts.path), quote(parts.query), ""))
+
+
 def ask_robots(url):
     parts = urllib.parse.urlsplit(url)
     if parts.netloc not in robots:
@@ -152,6 +163,7 @@ def ask_robots(url):
 
 def get(url):
     """(final address, text) of a page that may be read."""
+    url = plain_address(url)
     ask_robots(url)
     status, final, text = visit(url)
     if final != url:
@@ -416,7 +428,9 @@ def platforms(text):
 
 
 CATEGORY = re.compile(r"\b(jobs|careers|vacancies|openings)$", re.I)  # "Marketing jobs" leads to another list, not to a job
-JOB_WORDS = r"job|career|vacanc|position|opening|opportunit|roles?\b|recruitment"
+JOB_WORDS = (r"job|career|vacanc|position|opening|opportunit|roles?\b|recruitment"  # and the same in other languages
+             r"|stelle|karriere|emploi|offre|carriere|recrutement|emple[oa]|trabaj|vacante|oferta|vaga|carreira|lavor|offert|posizion|carrier|vacature|werken"
+             r"|ledig|stilling|jobb|tyopaik|prac[ay]|karier|allas|kariyer|ilan|lowongan|karir|viec-lam|tuyen-dung|vakan|rabot|robota|recruit|saiyo|kyujin|wazifa|wazaif")
 
 
 def link_groups(page, base):
@@ -541,13 +555,14 @@ def save(path, value):
     os.replace(tmp, path)
 
 
-ANYWHERE = re.compile(r"\b(worldwide|anywhere|global)\b", re.I)
+# Places too broad for a word filter: the daily task judges these against "Where I can work"
+ANYWHERE = re.compile(r"\b(worldwide|anywhere|global|europe|eu|emea|latam|latin america|(north|south|central) america|americas|apac|asia|asia pacific|africa|mena|middle east|oceania)\b", re.I)
 
 
 def wanted(site, j):
-    """True if the title has one of the words and the place is one of the places. An advert open to anywhere, or that names no place, is kept."""
+    """True if the title has one of the words and the place is one of the places. An advert open to anywhere or to a whole region, or that names no place, is kept."""
     has = lambda words, text: not words or any(re.search(r"(?<!\w)" + re.escape(w.strip()), text, re.I) for w in words if w.strip())
-    return has(site.get("words"), j["title"]) and (not j["location"] or ANYWHERE.search(j["location"]) or has(site.get("places"), j["location"]))
+    return bool(has(site.get("words"), j["title"]) and (site.get("by_country") or not j["location"] or ANYWHERE.search(j["location"]) or has(site.get("places"), j["location"])))
 
 
 def split(text):
@@ -565,8 +580,8 @@ def report_added(site, jobs, only_new):
 def add(a):
     sites = load(SITES, [])
     ident = re.sub(r"[^a-z0-9]+", "-", a.name.lower()).strip("-")
-    if not re.search("[a-z]", ident):
-        sys.exit("ERROR the name needs at least one letter from a to z")
+    if not re.search("[a-z]", ident) or not a.name.isascii():  # a name in another alphabet: use the address
+        ident = re.sub(r"[^a-z0-9]+", "-", (urllib.parse.urlsplit(plain_address(a.url)).hostname or "site").removeprefix("www.").lower()).strip("-")
     if any(s["id"] == ident for s in sites):
         sys.exit(f"ERROR you already track a site called {ident}. Remove it first, or choose another name")
     try:
@@ -611,6 +626,8 @@ def start(a):
         extra = offered[ident].get("country", "")
         site["url"] = site["url"].replace("{country}", extra + a.country.upper() if extra and a.country else "")
         site.update(words=words, places=split(a.places))
+        if extra and a.country:
+            site["by_country"] = a.country.upper()  # the board itself keeps only jobs open to this country
         try:
             jobs = read(site)
         except (Refused, Problem) as e:
@@ -729,7 +746,7 @@ def main():
     d.add_argument("--name", required=True, help="what to call the site")
     for p in (d, e):
         p.add_argument("--words", default="", help="only titles with one of these words, separated by commas")
-        p.add_argument("--places", default="", help="only these places, separated by commas; adverts open to anywhere, or that name no place, are kept")
+        p.add_argument("--places", default="", help="only these places, separated by commas; adverts open to anywhere or a whole region, or that name no place, are kept")
         p.add_argument("--only-new", action="store_true", help="treat the jobs listed today as already seen")
     d.add_argument("--employer", default="", help="for a careers page that does not name the company")
     d.add_argument("--pages", type=int, default=1, help="how many pages to read when the address holds {page}; at most 10")

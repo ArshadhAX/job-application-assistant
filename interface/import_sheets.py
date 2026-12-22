@@ -180,6 +180,7 @@ def run_record(status, listed=None, earlier=None):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--sheet", required=True, help="your downloaded sheet (.xlsx)")
     ap.add_argument("--status", default="unknown", choices=sorted(RUN_STATES), help="how today's run ended")

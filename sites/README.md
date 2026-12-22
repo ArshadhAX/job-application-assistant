@@ -1,7 +1,7 @@
 # Track any job board or careers page
 
 Found a job board, or a company you would like to work for? Give Claude the link. It checks whether a bot can read the page, and if so,
-the page joins your daily job check. It works for any country and any language.
+the page joins your daily job check. It works for sites in any country. For some, Claude has to work out first which links are jobs.
 
 ## Start with the free boards
 
@@ -67,7 +67,8 @@ python sites/track.py fetch --site example-careers
 python sites/track.py remove example-careers
 ```
 
-- `--words` keeps titles with at least one of the words. `--places` does the same for places; adverts open to anywhere, or that name no place, are kept.
+- `--words` keeps titles with at least one of the words. `--places` does the same for places; adverts open to anywhere or to a whole region
+  (such as Europe), or that name no place, are kept. Give your country as well as "remote": many boards write "Canada", not "remote".
   Use the words the adverts use: `krankenpfleger` for adverts in German.
 - `--only-new` skips the jobs that are listed today.
 - `--pages 3` reads three pages, if the address holds `{page}` where the page number goes.

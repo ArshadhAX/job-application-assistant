@@ -13,6 +13,7 @@ Guide the user through it one step at a time, doing the file work for them:
    Show the profile to the user and have them confirm it.
 4. Ask which job titles they want. Run `python sites/track.py starters`, explain the boards in plain words and recommend those that fit: most list remote
    jobs, so skip boards that do not suit them. Add the ones they choose with `start`, using `--words`, `--places`, `--country` and `--only-new`.
+   In `--places` give their country and city as well as "remote": most boards write "Canada", not "remote".
    Then ask for links to local job boards and employers they like, and follow the next section for each. For on-site work outside Germany
    these links matter most.
 5. Ask which Google Sheet to use (name and ID). Check the Google Sheets connector is available. Create `DAILY_TASK.md` from
@@ -25,7 +26,7 @@ Guide the user through it one step at a time, doing the file work for them:
 They want the bot to track it. Use `sites/track.py`; do not write a new scraper.
 1. Run `python sites/track.py check "<link>"` and explain the result in plain words, with the number of jobs and a few titles.
    - `WORKS`: go on.
-   - `CONFIRM`: look at the page yourself and compare. If the links are wrong, find the pattern that only job links match and check again with
+   - `CONFIRM`: look at the page yourself and compare. If the links are wrong or none were found, find the pattern that only job links match and check again with
      `--link`. Ask the user to confirm. If the list goes on over more pages and the address shows the page number, use `{page}` and `--pages`.
    - `NOT ALLOWED`: stop. Say why, and offer to try the employer's own careers page. Never try another address, tool, browser, login or
      identity to get at the same data.

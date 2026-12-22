@@ -77,7 +77,7 @@ class Interface(unittest.TestCase):
         self.assertEqual(server.RealData().history(), {"days": []})
 
     def test_2_import(self):
-        base, tailored = REPO / "my cvs" / "Marketing_Manager.docx", REPO / "cvs" / TODAY / "CV_Nila_Verrane_Digital_Lead.docx"
+        base, tailored = REPO / "my cvs" / "Marketing_Manager.docx", REPO / "cvs" / TODAY / "CV_Nila_Verrane_Digital_Lead_Łódź.docx"
         word(base, BASE)
         word(tailored, [BASE[0], "Digital Marketing Lead", *BASE[2:4], BASE[4].replace("search, social", "Photoshop, search"), *BASE[5:]])
         tailored.with_suffix(".pdf").write_bytes(b"%PDF-1.4 fictional")

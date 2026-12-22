@@ -11,12 +11,18 @@ import re
 import subprocess
 import sys
 
-from paths import REPO
+from paths import REPO, config
 
 CHECKER = REPO / "verify_cv.py"
 
-SECTIONS = {"professional summary", "key skills", "professional experience", "professional experience continued",
-            "education", "technical proficiencies"}
+
+def sections():
+    """The CV's section headings, as set in config.json."""
+    try:
+        settings = config.load()
+    except ValueError:  # an unreadable config.json is reported elsewhere, and sample mode does not need it
+        settings = config.DEFAULTS
+    return {h.lower() for h in settings["cv_headings"]}
 
 
 def segments(old, new, flags):
@@ -77,11 +83,11 @@ def side_by_side(found):
 def compare(base, tailored, flags=()):
     """Rows for the screen: {kind, base, new}. Kinds: section, same, changed, added, removed, moved."""
     in_base, in_new = collections.Counter(base), collections.Counter(tailored)
-    rows = []
+    rows, headings = [], sections()
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, base, tailored, autojunk=False).get_opcodes():
         if op == "equal":
             for line in base[i1:i2]:
-                rows.append({"kind": "section" if line.lower() in SECTIONS else "same", "base": [[line, "same"]], "new": [[line, "same"]]})
+                rows.append({"kind": "section" if line.lower() in headings else "same", "base": [[line, "same"]], "new": [[line, "same"]]})
             continue
         for old, new in side_by_side(list(pairs(base[i1:i2], tailored[j1:j2]))):
             if old and new:

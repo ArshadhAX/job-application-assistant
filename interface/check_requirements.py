@@ -129,6 +129,7 @@ def save_answers():
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="job", required=True)
     t = sub.add_parser("todo")
@@ -140,5 +141,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())

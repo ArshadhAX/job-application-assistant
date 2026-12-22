@@ -162,6 +162,20 @@ class Tracker(unittest.TestCase):
         run("remove", "acme-careers")
         self.assertIn("1 site(s) tracked", run("list")[1])
 
+    def test_broad_regions_are_kept(self):
+        for place, kept in (("Europe", True), ("LATAM,  Canada", True), ("APAC", True), ("Berlin", True), ("", True), ("USA", False), ("Remote", False), ("Eureka, Peru", False)):
+            self.assertEqual(track.wanted({"words": [], "places": ["berlin", "germany"]}, {"title": "x", "location": place}), kept, place)
+
+    def test_other_languages(self):
+        for path in ("stellenangebote", "offres-emploi", "empleos", "vagas", "lavoro", "vacatures"):
+            WEB[f"https://{path}.example/{path}"] = (200, f'<a href="/{path}/eins-zwei">Pflegekraft Köln</a><a href="/{path}/drei-vier">Médecin généraliste</a>')
+            self.assertEqual([j["title"] for j in track.work_out(f"https://{path}.example/{path}")[1]], ["Pflegekraft Köln", "Médecin généraliste"])
+        WEB["https://xn--kln-sna.example/jobs/k%C3%B6ln?q=%C3%A4rzte"] = (200, "<p>Ärztin gesucht</p>")
+        self.assertIn("Ärztin", run("advert", "https://köln.example/jobs/köln?q=ärzte")[1])
+        self.assertEqual(track.plain_address("https://a.example/x%20y?p={page}"), "https://a.example/x%20y?p={page}")
+        run("add", "https://vagas.example/vagas", "--name", "求人サイト")
+        self.assertEqual(json.loads(track.SITES.read_text(encoding="utf-8"))[0]["id"], "vagas-example")
+
     def test_starters(self):
         jobs = lambda *rows: (200, json.dumps({"jobs": [{"guid": f"https://h.example/{n}", "title": t, "companyName": "Acme", "locationRestrictions": p, "pubDate": 1797936190, "expiryDate": 1803120190,
                                                         "applicationLink": f"https://h.example/{n}?utm=api", "description": LONG} for n, t, p in rows]}))
@@ -177,12 +191,12 @@ class Tracker(unittest.TestCase):
         code, text = run("start", "all", "--words", "home nurse, carer", "--places", "canada, remote", "--country", "ca")
         self.assertEqual(code, 1)  # Jobicy has no page here: the others are added all the same
         self.assertIn("PROBLEM Jobicy was not added", text)
-        self.assertIn("ADDED himalayas: 4 job(s) listed, 2 pass", text)
+        self.assertIn("ADDED himalayas: 4 job(s) listed, 3 pass", text)
         self.assertIn("SKIPPED himalayas", run("start", "himalayas", "--words", "x")[1])
         self.assertIn("you track this one", run("starters")[1])
         run("fetch", "--mark")
         found = {j["title"]: j for j in json.loads(track.LATEST.read_text(encoding="utf-8"))}
-        self.assertEqual({t: (j["site"], j["location"]) for t, j in found.items()}, {"Home Nurse": ("Himalayas", "Canada, Peru"), "Home nurse": ("Himalayas", ""),
+        self.assertEqual({t: (j["site"], j["location"]) for t, j in found.items()}, {"Home Nurse": ("Himalayas", "Canada, Peru"), "Home Nurse Lead": ("Himalayas", "Peru"), "Home nurse": ("Himalayas", ""),
                                                                                     "Carer (m/w/d)": ("Arbeitnow", "Berlin (remote)"), "Carer": ("Remote OK", "Worldwide")})
         self.assertEqual((found["Home Nurse"]["url"], found["Home Nurse"]["posted"]), ("https://h.example/1?utm=api", "2026-12-22"))
         WEB[page.format("home%20nurse")] = WEB[page.format("carer")] = jobs()

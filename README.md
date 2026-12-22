@@ -120,6 +120,7 @@ the check for capitalised words is weaker, so read those with extra care.
 sites/                  the job boards and careers pages (track.py, starters.json, guide, tests)
 build_cv.py             tailored CV (.docx + .pdf) from a JSON spec
 verify_cv.py            fact-check a CV / cover email against your CV
+test_cv.py              tests for both, with fictional CVs
 docx_to_pdf.ps1         .docx to .pdf with Word
 config.py               settings loader
 DAILY_TASK.template.md  the instructions the scheduled Claude task follows
