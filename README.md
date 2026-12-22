@@ -141,7 +141,11 @@ docs/                   guides: non-programmers, terminal only
 - Adverts that are only an image cannot be read by the script. Claude scores those from the title.
 - PDF export needs Word. On another system, swap `to_pdf()` in `build_cv.py` for another converter; this has not been tested.
 - Scoring and cover emails are written by Claude. Review every row before sending anything.
-- No licence has been chosen yet; all rights reserved until one is added.
+
+## Licence
+
+[MIT](LICENSE): use, change and share it, as long as you keep the licence text with it. It covers this project's code, not the job boards or their adverts:
+see [their conditions](sites/README.md#start-with-the-free-boards). The sample CVs use the Open Sans font (Apache License 2.0).
 
 ## Privacy
 

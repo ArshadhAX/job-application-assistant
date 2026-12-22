@@ -9,7 +9,7 @@ Usage (from the repo folder):
     python sites/track.py list                        the sites you track, and how the last run went
     python sites/track.py remove <id>                 stop tracking a site
     python sites/track.py fetch [--mark] [--site ID]  new jobs from every site, into sites/latest.json (--mark records them as seen)
-    python sites/track.py advert <link>               the text of one advert
+    python sites/track.py advert <job ID or link>     the text of one advert
 
 What it will not do: it follows robots.txt, and stops at logins, bot checks and refusals. It never tries to get round them.
 Your list (sites.json) and everything a run saves are private and git-ignored.
@@ -17,6 +17,7 @@ Your list (sites.json) and everything a run saves are private and git-ignored.
 import argparse
 import hashlib
 import html
+import http.client
 import ipaddress
 import json
 import os
@@ -44,6 +45,7 @@ SITES, SEEN, LATEST, STATUS, ADS = (HERE / n for n in ("sites.json", "seen.json"
 UA = "Mozilla/5.0 (personal job-alert script; once daily)"
 PAUSE = 2  # seconds between two requests to the same site
 LIMIT = 15_000_000  # bytes
+LONGEST = 180  # seconds for one page
 MOST_WORDS = 5  # searches per board and run
 
 
@@ -57,12 +59,28 @@ class Problem(Exception):
 
 # ---------- reading pages politely ----------
 
+def global_address(text):
+    """True for an address on the public internet, also when an older address is wrapped inside a newer one."""
+    address = ipaddress.ip_address(text.partition("%")[0])
+    inner = None
+    if address.version == 6:
+        inner = address.ipv4_mapped or address.sixtofour or (address.teredo or [None, None])[1]
+        if address in ipaddress.ip_network("64:ff9b::/96"):
+            inner = ipaddress.ip_address(int(address) & 0xFFFFFFFF)
+    if inner:
+        return inner.is_global and not inner.is_multicast
+    return address.is_global and not address.is_multicast
+
+
 def public(url):
-    parts = urllib.parse.urlsplit(url)
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
     try:
-        return all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(parts.hostname, parts.port or 443))
+        return all(global_address(a[4][0]) for a in socket.getaddrinfo(parts.hostname, parts.port or 443))
     except (OSError, ValueError):
         return False
 
@@ -81,14 +99,18 @@ def download(url):
     request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
     try:
         with urllib.request.build_opener(PublicOnly).open(request, timeout=40) as reply:
-            body = reply.read(LIMIT + 1)
-            if len(body) > LIMIT:
-                raise Problem("the page is too large to read")
+            body, until = bytearray(), time.monotonic() + LONGEST
+            while part := reply.read1(65536):
+                body += part
+                if len(body) > LIMIT:
+                    raise Problem("the page is too large to read")
+                if time.monotonic() > until:
+                    raise Problem("the site is too slow to read")
             return reply.status, reply.url, body.decode(reply.headers.get_content_charset() or "utf-8", "replace")
     except urllib.error.HTTPError as e:
         with e:
             return e.code, e.url or url, ""
-    except (OSError, ValueError, LookupError) as e:
+    except (OSError, ValueError, LookupError, http.client.HTTPException) as e:
         raise Problem(f"the site could not be reached ({type(e).__name__})")
 
 
@@ -114,13 +136,27 @@ def robots_rules(text):
     return rules, pause
 
 
+def fits(pattern, path):
+    """Looks for the parts between the stars one after the other, so that no pattern can keep it busy for long."""
+    first, *rest = pattern.rstrip("$").split("*")
+    if not path.startswith(first):
+        return False
+    at, last = len(first), rest.pop() if rest else None
+    for part in rest:
+        at = path.find(part, at)
+        if at < 0:
+            return False
+        at += len(part)
+    if not pattern.endswith("$"):
+        return last is None or path.find(last, at) >= 0
+    return at == len(path) if last is None else path.endswith(last) and len(path) - len(last) >= at
+
+
 def robots_allow(rules, path):
     """The longest matching rule wins, and a tie goes to "allow". * is anything and $ is the end, as in RFC 9309."""
     best = (0, True)
     for allowed, pattern in rules:
-        end = pattern.endswith("$")
-        expression = ".*".join(re.escape(p) for p in pattern.rstrip("$").split("*")) + ("$" if end else "")
-        if re.match(expression, path):
+        if fits(pattern, path):
             best = max(best, (len(pattern), allowed))
     return best[1]
 
@@ -181,17 +217,56 @@ def get(url):
 
 # ---------- turning pages into jobs ----------
 
+# Characters nobody sees: they could fake text in a terminal, or hide orders to Claude in an advert
+HIDDEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def swap_tags(markup, pattern, new):
+    """Replace tags. The part after the last ">" holds no whole tag, and leaving it out keeps this quick on broken pages."""
+    end = markup.rfind(">") + 1
+    return re.sub(pattern, new, markup[:end]) + markup[end:]
+
+
+def without_blocks(markup):
+    """The page without its scripts, styles, menus and so on."""
+    out, at, never_closed = [], 0, set()
+    opening = re.compile(r"<(script|style|noscript|svg|head|nav|footer)\b", re.I)
+    while m := opening.search(markup, at):
+        name = m.group(1).lower()
+        close = None if name in never_closed else re.compile(f"</{name}>", re.I).search(markup, m.end())
+        if close:
+            out += [markup[at:m.start()], " "]
+            at = close.end()
+        else:
+            never_closed.add(name)
+            out.append(markup[at:m.end()])
+            at = m.end()
+    return "".join(out) + markup[at:]
+
+
 def clean(value):
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(value or "")))).strip()
+    return re.sub(r"\s+", " ", HIDDEN.sub("", html.unescape(swap_tags(str(value or ""), r"<[^>]+>", " ")))).strip()
+
+
+def safe_link(url):
+    """The address with every character that means something in a terminal written as a code, or nothing if it is not a web address."""
+    url, hash_sign, rest = str(url or "").strip().partition("#")
+    try:
+        url = plain_address(url)
+        host = urllib.parse.urlsplit(url).netloc
+    except (ValueError, Problem):
+        return ""
+    if len(url) > 2000 or not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host) or not re.match(r"https?://", url, re.I):
+        return ""
+    return urllib.parse.quote(url + hash_sign + rest[:500], safe="%/:=&?~#+,@*")
 
 
 def plain(markup):
     markup = str(markup or "")
     if "<" not in markup and "&lt;" in markup:
         markup = html.unescape(markup)
-    markup = re.sub(r"(?is)<(script|style|noscript|svg|head|nav|footer)\b.*?</\1>", " ", markup)
-    markup = re.sub(r"(?i)<(br|/p|/li|/h\d|/div|/ul|/tr)\b[^>]*>", "\n", markup)
-    text = html.unescape(re.sub(r"<[^>]+>", " ", markup))
+    markup = swap_tags(without_blocks(markup), r"(?i)<(br|/p|/li|/h\d|/div|/ul|/tr)\b[^>]*>", "\n")
+    text = HIDDEN.sub("", html.unescape(swap_tags(markup, r"<[^>]+>", " ")))
     return "\n".join(line for line in (re.sub(r"\s+", " ", x).strip() for x in text.splitlines()) if line)
 
 
@@ -212,9 +287,9 @@ def short_id(text):
 
 def job(ref, title, url, employer="", location="", posted="", closes="", text=""):
     url, ref = str(url or ""), str(ref or "")
-    ref = short_id(ref) if "://" in ref else ref  # some boards use the address as the ID
-    return {"ref": re.sub(r"[^\w-]", "", ref) or short_id(url or str(title)), "title": clean(title), "employer": clean(employer), "location": clean(location),
-            "posted": day(posted), "closes": day(closes), "url": url if re.match(r"https?://\S+$", url) else "", "text": plain(text)}
+    ref = short_id(ref) if "://" in ref or len(ref) > 100 else ref  # some boards use the address as the ID
+    return {"ref": re.sub(r"[^\w-]", "", ref) or short_id(url or str(title)), "title": clean(title)[:300], "employer": clean(employer)[:200], "location": clean(location)[:2000],
+            "posted": day(posted), "closes": day(closes), "url": safe_link(url), "text": plain(text)[:60_000]}
 
 
 def as_json(text):
@@ -248,7 +323,7 @@ def read_feed(site):
     if re.search(r"<!ENTITY", text):
         raise Problem("the feed uses features that are not safe to read")
     try:
-        root = ET.fromstring(text.encode("utf-8") if text.lstrip().startswith("<?xml") and 'encoding="utf-8"' in text[:200].lower() else re.sub(r"^\s*<\?xml[^>]*\?>", "", text))
+        root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", text))
     except ET.ParseError:
         raise Problem("the feed could not be read")
     name = lambda node: node.tag.rsplit("}", 1)[-1].lower()
@@ -279,11 +354,17 @@ def postings(page):
             else:
                 for key in ("@graph", "itemListElement", "item", "mainEntity"):
                     look(node.get(key))
-    for block in re.findall(r"(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>", page):
-        try:
-            look(json.loads(block, strict=False))
-        except ValueError:
-            continue
+    at, end, opening, closing = 0, page.rfind(">") + 1, re.compile(r"<script\b([^>]*)>", re.I), re.compile(r"</script", re.I)
+    while m := opening.search(page, at, end):
+        close = closing.search(page, m.end())
+        if not close:
+            break
+        at = close.end()
+        if "application/ld+json" in m.group(1).lower():
+            try:
+                look(json.loads(page[m.end():close.start()], strict=False))
+            except (ValueError, RecursionError):
+                continue
     return found
 
 
@@ -327,7 +408,10 @@ class Links(HTMLParser):
         if tag == "a":
             self.close_link()
             href = dict(attrs).get("href")
-            self.href = urllib.parse.urldefrag(urllib.parse.urljoin(self.base, href.strip()))[0] if href else None
+            try:
+                self.href = urllib.parse.urldefrag(urllib.parse.urljoin(self.base, href.strip()))[0] if href and len(href) < 2000 else None
+            except ValueError:  # not an address at all
+                self.href = None
         elif re.fullmatch(r"h[1-6]", tag):
             self.in_heading += 1
         elif tag in ("script", "style", "svg"):
@@ -403,7 +487,9 @@ def read(site):
     """The jobs a site lists, with the site's own name where no employer is given."""
     try:
         jobs = READERS[site["method"]](site)
-    except (KeyError, TypeError, AttributeError, ValueError, re.error) as e:
+    except (Refused, Problem):
+        raise
+    except Exception as e:  # whatever a page holds, it must not stop the other sites
         raise Problem(f"the site's jobs are not laid out as expected ({type(e).__name__})")
     return [{**j, "employer": j["employer"] or site.get("employer", "")} for j in {j["ref"]: j for j in jobs if j["title"]}.values()]
 
@@ -411,7 +497,7 @@ def read(site):
 # ---------- checking a link ----------
 
 PLATFORMS = [  # careers pages that many companies share, each with a public address for its jobs
-    ("greenhouse", r"(?:job-boards|boards)\.greenhouse\.io/embed/job_board(?:/js)?\?(?:[^\"'\s]*&)?for=([\w-]+)"),
+    ("greenhouse", r"(?:job-boards|boards)\.greenhouse\.io/embed/job_board(?:/js)?\?(?:[^\"'\s]{0,300}&)?for=([\w-]+)"),
     ("greenhouse", r"(?:job-boards|boards|boards-api)\.greenhouse\.io/(?:v1/boards/)?(?!embed\b|v1\b)([\w-]+)"),
     ("lever", r"(?:jobs|api)\.lever\.co/(?:v0/postings/)?(?!v0\b)([\w-]+)"),
     ("ashby", r"jobs\.ashbyhq\.com/([\w.%-]+)"),
@@ -459,6 +545,13 @@ def link_groups(page, base):
     return [shape for shape, found in sorted(groups.items(), key=lambda g: -len(g[1])) if len(found - {base}) >= 2]
 
 
+def is_feed(page):
+    start = re.sub(r"^\s*<\?xml[^>]*\?>", "", page).lstrip()
+    while start.startswith("<!--") and "-->" in start:
+        start = start.partition("-->")[2].lstrip()
+    return bool(re.match(r"<(rss|feed|rdf:RDF)\b", start))
+
+
 def work_out(url, link=None):
     """(settings, jobs, sure). Tries the most dependable way first; "sure" is False when a person must confirm the list."""
     tried = []
@@ -478,7 +571,7 @@ def work_out(url, link=None):
     for known in platforms(url)[:1]:
         return known, read({"url": url, **known}), True  # a refusal is the answer, and an empty list means no openings today
     final, page = get(url.replace("{page}", "1"))
-    if re.match(r"\s*(<\?xml[^>]*\?>\s*)?(<!--.*?-->\s*)*<(rss|feed|rdf:RDF)\b", page, re.S):
+    if is_feed(page):
         jobs = attempt({"url": url, "method": "feed"})
         if jobs:
             return {"method": "feed"}, jobs, True
@@ -492,7 +585,8 @@ def work_out(url, link=None):
         jobs = attempt({"url": url, "method": "postings"})
         if jobs:
             return {"method": "postings"}, jobs, True
-    for tag in re.findall(r"(?i)<link\b[^>]*application/(?:rss|atom)\+xml[^>]*>", page):
+    feeds = [t for t in re.findall(r"(?i)<link\b[^>]*>", page[:page.rfind(">") + 1]) if re.search(r"(?i)application/(rss|atom)\+xml", t)]
+    for tag in feeds[:20]:
         href = re.search(r"""href=["']([^"']+)""", tag)
         if href and re.search(JOB_WORDS, tag, re.I):  # not the company's news feed
             feed = urllib.parse.urljoin(final, html.unescape(href.group(1)))
@@ -601,7 +695,7 @@ def add(a):
 def starters():
     using = {s["id"] for s in load(SITES, [])}
     for s in load(STARTERS, []):
-        print(f"{s['id']}: {s['name']} | {s['covers']} | terms: {s['terms']}" + (" | you track this one" if s["id"] in using else ""))
+        print(f"{s['id']}: {s['name']} | {s['covers']} | conditions: {s['conditions']} | terms: {s['terms']}" + (" | you track this one" if s["id"] in using else ""))
     return 0
 
 
@@ -622,7 +716,7 @@ def start(a):
         if any(s["id"] == ident for s in sites):
             print(f"SKIPPED {ident}: you already track it")
             continue
-        site = {k: v for k, v in offered[ident].items() if k not in ("covers", "country")}
+        site = {k: v for k, v in offered[ident].items() if k not in ("covers", "country", "conditions")}
         extra = offered[ident].get("country", "")
         site["url"] = site["url"].replace("{country}", extra + a.country.upper() if extra and a.country else "")
         site.update(words=words, places=split(a.places))
@@ -637,6 +731,7 @@ def start(a):
         sites.append(site)
         save(SITES, sites)
         report_added(site, jobs, a.only_new)
+        print(f"NOTE    {site['name']} asks you to: {offered[ident]['conditions']}. Terms: {site['terms']}")
     return 1 if failed else 0
 
 
@@ -702,10 +797,13 @@ def fetch(mark, only=None):
             keys.update(filter(None, [same_job(j)]))
             advert = ""
             if len(j["text"]) > 200:
-                ADS.mkdir(exist_ok=True)
                 path = ADS / (re.sub(r"[^\w-]", "_", ident) + ".txt")
-                path.write_text(j["text"], encoding="utf-8")
-                advert = path.as_posix()
+                try:
+                    ADS.mkdir(exist_ok=True)
+                    path.write_text(j["text"], encoding="utf-8")
+                    advert = path.as_posix()
+                except OSError:
+                    pass  # the daily task then reads the page itself
             new.append({"id": ident, "site": site["name"], **{k: j[k] for k in ("title", "employer", "location", "posted", "closes", "url")}, "advert": advert})
             record["new"] += 1
         if mark:
@@ -721,7 +819,11 @@ def fetch(mark, only=None):
     return 0
 
 
-def advert(url):
+def advert(which):
+    """Takes a job's ID, so that no address from a website has to be typed into a terminal. A link works too."""
+    url = next((j["url"] for j in load(LATEST, []) if j["id"] == which), which)
+    if "://" not in url:
+        sys.exit("ERROR no job with this ID is in sites/latest.json, or it has no link")
     try:
         final, page = get(url)
     except (Refused, Problem) as e:
@@ -755,10 +857,10 @@ def main():
     f = sub.add_parser("fetch", help="new jobs from every site")
     f.add_argument("--mark", action="store_true", help="record them as seen")
     f.add_argument("--site", help="try out one site; saves nothing unless you add --mark")
-    sub.add_parser("advert", help="the text of one advert").add_argument("url")
+    sub.add_parser("advert", help="the text of one advert").add_argument("which", help="its ID in sites/latest.json, or a link")
     a = ap.parse_args()
     return {"check": lambda: check(a.url, a.link), "add": lambda: add(a), "starters": starters, "start": lambda: start(a), "list": listing, "remove": lambda: remove(a.id),
-            "fetch": lambda: fetch(a.mark, a.site), "advert": lambda: advert(a.url)}[a.job]()
+            "fetch": lambda: fetch(a.mark, a.site), "advert": lambda: advert(a.which)}[a.job]()
 
 
 if __name__ == "__main__":

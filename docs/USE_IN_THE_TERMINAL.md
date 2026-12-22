@@ -64,7 +64,7 @@ To prepare for it:
 1. Do step 4 at least once. When Claude asks about the bot's own scripts and the Google Sheets tools, choose the option that does not ask again.
    Read each request first, and only allow what the bot needs.
    The run uses `python sites/track.py fetch --mark`,
-   `python sites/track.py advert <link>`, `sites/latest.json` and `sites/ads/`.
+   `python sites/track.py advert <id>`, `sites/latest.json` and `sites/ads/`.
 2. Run the `-p` command above by hand, then check the report and your sheet.
 3. Only when that works, schedule it with `.\schedule_daily.ps1 -Time 08:10`. See the README for how to test it. The PC must be on at that time.
 

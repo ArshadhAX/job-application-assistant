@@ -7,6 +7,25 @@ rows.json
 /cvs/
 *.pdf
 *.docx
+*.doc
+*.odt
+*.rtf
+*.xlsx
+*.xls
+*.ods
+*.csv
+*.zip
+*.txt
+!requirements.txt
+
+# Passwords and keys, should any ever end up here
+.env*
+*.pem
+*.key
+*credentials*.json
+*token*.json
+client_secret*.json
+
 __pycache__/
 
 # Working files from each run: they hold draft emails, CV text and job lists

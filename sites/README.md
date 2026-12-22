@@ -20,8 +20,14 @@ Ask Claude **"Start me off with the free job boards"**, or run:
 python sites/track.py start all --words "nurse,carer" --places "canada,remote" --country CA
 ```
 
-They ask you to credit them and link to them (your sheet keeps both), and not to pass their jobs on to other sites. Their terms are linked in the list that
-`python sites/track.py starters` prints.
+Each board has conditions. This is our reading in December 2026, not legal advice, so read the terms yourself:
+
+| Board | Conditions |
+|---|---|
+| [Himalayas](https://himalayas.app/terms) | Keep its links unchanged, name it as the source, and do not pass its jobs on |
+| [Jobicy](https://jobicy.com/terms) | Credit it and keep its links. At most one automatic check an hour, and not exactly on the hour |
+| [Remote OK](https://remoteok.com/legal) | Link back to it wherever you show its jobs. Its terms do not mention bots or AI |
+| [Arbeitnow](https://www.arbeitnow.com/terms) | Personal, non-commercial use only, with a link back. Its terms limit copying from the website and do not say whether that covers its free job feed |
 
 ## Add any site
 

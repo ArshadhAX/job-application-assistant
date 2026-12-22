@@ -8,6 +8,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -222,9 +223,48 @@ class Tracker(unittest.TestCase):
         self.assertIn("3 new", run("fetch", "--mark")[1])
         self.assertIn("0 new", run("fetch", "--mark")[1])
 
+    def test_links_cannot_carry_commands(self):
+        for bad in ("https://x.example/a;calc", "https://x.example/$(calc)", "https://x.example/`calc`", "https://x.example/\"|calc", "https://x.example/'&calc", "https://x.example/a\ncalc", "https://x.example/%PATH%<>^(){}!\\"):
+            self.assertNotRegex(track.job(1, "t", bad)["url"], r"[\s;$`\"'|<>^(){}!\\]")
+        for no in ("javascript:alert(1)", "file:///c:/x", "https://$(calc).example/", "https://me@x.example/", "https://x.example;calc/", "https://[bad/", "x"):
+            self.assertEqual(track.job(1, "t", no)["url"], "", no)
+        same = "https://x.example/jobs/9?utm_source=api&a=b%20c#top"
+        self.assertEqual(track.job(1, "t", same)["url"], same)
+        track.save(track.LATEST, [{"id": "acme:9", "url": "https://x.example/9"}])
+        WEB["https://x.example/9"] = (200, "<p>The advert</p>")
+        self.assertIn("The advert", run("advert", "acme:9")[1])
+        self.assertIn("no job with this ID", str(run("advert", "acme:8")[0]))
+
+    def test_hidden_characters_are_removed(self):
+        found = track.job(1, "\x1b[31mBoss\x1b]0;hi\x07\u202e \U000e0041ok", "", text="<p>Nurse\x1b[2J\u200b</p><p>می\u200cخواهم</p>")
+        self.assertEqual((found["title"], found["text"]), ("[31mBoss]0;hi ok", "Nurse[2J\nمی\u200cخواهم"))
+
+    def test_broken_pages_are_quick_and_harmless(self):
+        start = time.monotonic()
+        for piece in ("<script>", "<script", "<", "<!---->", "<!--", "<link ", "<svg><", "<a href='http://[x'>y", "<br", "</script", "<nav></", "&lt;"):
+            page = piece * 40_000
+            WEB["https://h.example/jobs"] = (200, page)
+            track.plain(page), track.clean(page), track.postings(page)
+            self.assertIn("RESULT", run("check", "https://h.example/jobs")[1])
+        WEB["https://h.example/jobs"] = (200, '<script type="application/ld+json">' + "[" * 200_000 + "</script>")
+        self.assertIn("RESULT", run("check", "https://h.example/jobs")[1])
+        track.robots_allow([(False, "/" + "*a" * 200 + "b")], "/" + "a" * 2000)
+        self.assertLess(time.monotonic() - start, 40)
+
+    def test_one_bad_site_does_not_stop_the_others(self):
+        site = {"name": "Bad", "url": "https://bad.example/j", "method": "json", "fields": {"id": "i", "title": "t", "posted": "p", "url": "u"}}
+        track.save(track.SITES, [{**site, "id": "a"}, {**site, "id": "b", "url": "https://bad.example/deep"}, {**site, "id": "c", "url": "https://ok.example/j"}])
+        WEB["https://bad.example/j"] = (200, '[{"i": 1, "t": "x", "p": 1e400}]')
+        WEB["https://bad.example/deep"] = (200, "[" * 200_000)
+        WEB["https://ok.example/j"] = (200, json.dumps([{"i": "x" * 5000, "t": "Long ID", "u": "https://ok.example/1"}]))
+        text = run("fetch", "--mark")[1]
+        self.assertEqual((text.count("PROBLEM Bad"), "1 listed" in text), (2, True), text)
+
     def test_addresses_that_are_not_public(self):
-        for url in ("http://127.0.0.1/", "http://localhost:8477/", "file:///c:/x", "http://192.168.1.1/"):
+        for url in ("http://127.0.0.1/", "http://localhost:8477/", "file:///c:/x", "http://192.168.1.1/", "http://[::1]/", "http://[bad"):
             self.assertFalse(track.public(url), url)
+        for text, good in (("64:ff9b::7f00:1", False), ("2002:7f00:1::", False), ("::ffff:10.0.0.1", False), ("224.0.0.1", False), ("169.254.169.254", False), ("64:ff9b::808:808", True), ("8.8.8.8", True), ("2606:4700::1111", True)):
+            self.assertEqual(track.global_address(text), good, text)
 
 
 if __name__ == "__main__":
