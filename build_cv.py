@@ -57,6 +57,27 @@ def set_text(p, text):
         r.text = ""
 
 
+def set_summary(p, text):
+    """Replace the summary lines of a paragraph. Word often keeps the next heading in the same paragraph, after a line break:
+    from the first short line on, everything stays as it was. Returns True if the summary ended here."""
+    lines, at, end = "".join(r.text for r in p.runs).split("\n"), 0, None
+    ended = False
+    for line in lines:
+        if line.strip():
+            if end is not None and len(line) <= 150:
+                ended = True
+                break
+            end = at + len(line)
+        at += len(line) + 1
+    at = 0
+    for i, r in enumerate(p.runs):
+        old = r.text
+        if i == 0 or at < end:  # runs after the summary are not touched, so their look and breaks stay
+            r.text = (text if i == 0 else "") + old[max(0, end - at):]
+        at += len(old)
+    return ended
+
+
 def main(spec_path):
     sys.stdout.reconfigure(encoding="utf-8")  # names and titles in any alphabet
     if spec_path == "--accent":  # re-colour existing tailored CVs: build_cv.py --accent a.docx b.docx
@@ -81,11 +102,11 @@ def main(spec_path):
     after = [p for p in paras[start + 1:] if p.text.strip()]
     if not after or not after[0].runs or after[0].text.strip().lower() in HEADINGS:
         sys.exit("summary paragraph not found")
-    set_text(after[0], spec["summary"])
+    ended = set_summary(after[0], spec["summary"])
     for p in after[1:]:  # a summary may go on for more long paragraphs; the first short line ends it, whatever its heading is called
-        if len(p.text) <= 150 or p.text.strip().lower() in HEADINGS:
+        if ended or not p.runs or len(p.text.strip().split("\n")[0]) <= 150:
             break
-        set_text(p, "")
+        ended = set_summary(p, "")
     # optional bullet rewrites: [{"old": "<start of the original bullet>", "new": "<reworded bullet>"}]
     # Use only to put the job's own wording on things the candidate really did; never to add facts.
     for edit in spec.get("bullets", []):

@@ -68,6 +68,17 @@ class Cvs(unittest.TestCase):
         self.assertIn("RESULT: PASS", out)
         self.assertEqual(new[5:], lines[5:])
 
+    def test_a_heading_in_the_same_paragraph_as_the_summary(self):
+        lines = self.cv(LONG)
+        for what, first, rest in (("one paragraph", [(LONG, "\n", "\n", "Key Skills")], ["New summary.\n\nKey Skills"]),
+                                  ("one run", [LONG + "\n\nKey Skills"], ["New summary.\n\nKey Skills"]),
+                                  ("summary in two runs", [(LONG[:90], LONG[90:], "\n", "\nKey Skills")], ["New summary.\n\nKey Skills"]),
+                                  ("three paragraphs", [LONG, LONG + " Two.", (LONG + " Three.", "\n", "\n", "Key Skills")], ["New summary.", "", "\n\nKey Skills"]),
+                                  ("two long lines", [LONG + "\n" + LONG + "\nOther heading"], ["New summary.\nOther heading"])):
+            shutil.rmtree(self.dir / "cvs", ignore_errors=True)
+            code, out, _, new = self.build("Jane Doe", [*lines[:4], *first, "Wound care, " * 20, *lines[7:]], summary="New summary.")
+            self.assertEqual((code, new[4:]), (0, [*rest, "Wound care, " * 20, *lines[7:]]), what + out)
+
     def test_an_invented_number_fails(self):
         code, out, _, _ = self.build("Jane Doe", self.cv(LONG), summary="Nurse with 12 years on wards.")
         self.assertNotEqual(code, 0)
