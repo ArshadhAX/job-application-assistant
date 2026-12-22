@@ -1,0 +1,14 @@
+{
+  "base": "C:\\path\\to\\CV_Marketing_Manager.docx",
+  "date": "2026-11-11",
+  "title": "Assistant Manager - Digital Marketing (1)",
+  "headline": "Digital Marketing Manager",
+  "summary": "One paragraph, 60-110 words, leading with what the ad asks for. Only facts that are already in the base CV.",
+  "bullets": [
+    {
+      "old": "The first words of the original bullet, enough to match it exactly once",
+      "new": "The same bullet reworded in the advert's own terms. No new facts, tools or numbers."
+    }
+  ],
+  "title_suffix": ""
+}

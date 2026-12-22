@@ -1,0 +1,23 @@
+[
+ {
+  "id": "example-careers",
+  "name": "Example Careers",
+  "url": "https://job-boards.greenhouse.io/example",
+  "method": "greenhouse",
+  "board": "example",
+  "words": ["marketing", "seo"],
+  "places": ["remote", "toronto"]
+ },
+ {
+  "id": "example-board",
+  "name": "Example Board",
+  "url": "https://jobs.example.org/search?page={page}",
+  "method": "json",
+  "pages": 2,
+  "items": "data.jobs",
+  "fields": {"id": "id", "title": "title", "employer": "company.name", "location": "city", "posted": "created", "closes": "deadline", "text": "description"},
+  "job_url": "https://jobs.example.org/job/{id}",
+  "words": [],
+  "places": []
+ }
+]

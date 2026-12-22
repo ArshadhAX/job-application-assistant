@@ -1,0 +1,44 @@
+[
+ {
+  "id": "himalayas",
+  "name": "Himalayas",
+  "covers": "Remote jobs worldwide: the newest 20 for each of your words. --country LK (your two-letter code) keeps those open to your country",
+  "terms": "https://himalayas.app/api",
+  "url": "https://himalayas.app/jobs/api/search?q={word}&sort=recent{country}",
+  "country": "&country=",
+  "method": "json",
+  "items": "jobs",
+  "fields": {"id": "guid", "title": "title", "employer": "companyName", "location": "locationRestrictions", "posted": "pubDate", "closes": "expiryDate", "text": "description", "url": "applicationLink"}
+ },
+ {
+  "id": "jobicy",
+  "name": "Jobicy",
+  "covers": "Remote jobs worldwide, searched by your words",
+  "terms": "https://jobicy.com/jobs-rss-feed",
+  "url": "https://jobicy.com/api/jobs?count=50&tag={word}",
+  "method": "json",
+  "items": "jobs",
+  "fields": {"id": "id", "title": "jobTitle", "employer": "companyName", "location": "jobGeo", "posted": "pubDate", "closes": "expiryDate", "text": "jobDescription", "url": "url"}
+ },
+ {
+  "id": "remoteok",
+  "name": "Remote OK",
+  "covers": "The newest 100 remote jobs, mostly in technology",
+  "terms": "https://remoteok.com/api",
+  "url": "https://remoteok.com/api",
+  "method": "json",
+  "items": "",
+  "fields": {"id": "id", "title": "position", "employer": "company", "location": "location", "posted": "date", "text": "description", "url": "url"}
+ },
+ {
+  "id": "arbeitnow",
+  "name": "Arbeitnow",
+  "covers": "The newest 600 jobs in Germany and nearby countries, on site and remote, many of them in German",
+  "terms": "https://www.arbeitnow.com/blog/job-board-api",
+  "url": "https://www.arbeitnow.com/api/job-board-api?page={page}",
+  "method": "json",
+  "pages": 2,
+  "items": "data",
+  "fields": {"id": "slug", "title": "title", "employer": "company_name", "location": "location", "remote": "remote", "posted": "created_at", "text": "description", "url": "url"}
+ }
+]

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Today | Job Application Assistant</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<p class="sample" id="sample" hidden><strong>Sample data</strong> <span>Every company, person and contact is fictional.</span></p>
+
+<header class="top">
+  <div class="heading">
+    <p class="app">Job Application Assistant</p>
+    <h1 id="heading">Today</h1>
+    <p class="updated" id="updated"></p>
+  </div>
+  <ul class="runs" id="runs" aria-label="This morning's runs"></ul>
+</header>
+
+<main class="panes" id="main" aria-busy="true">
+  <section class="list" aria-label="Roles">
+    <nav class="views" id="views" aria-label="Screens" hidden></nav>
+    <div class="filters" id="filters" role="group" aria-label="Filter by source"></div>
+    <details class="notes" id="notes" hidden></details>
+    <div id="lists"><p class="note">Loading roles…</p></div>
+  </section>
+  <div class="read" id="read">
+    <article class="detail" id="detail" aria-label="Selected role"></article>
+    <aside class="needs" id="needs" aria-label="What the job asks for"></aside>
+  </div>
+</main>
+
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+<noscript><p class="note">This page needs JavaScript to show your roles.</p></noscript>
+<script src="/app.js"></script>
+<script src="/cv.js"></script>
+<script src="/history.js"></script>
+</body>
+</html>

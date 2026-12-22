@@ -1,0 +1,36 @@
+# Personal data: never commit
+config.json
+profile.md
+DAILY_TASK.md
+last_run.log
+rows.json
+/cvs/
+*.pdf
+*.docx
+__pycache__/
+
+# Working files from each run: they hold draft emails, CV text and job lists
+emails/
+specs/
+make_*.py
+shortlist.json
+cand.txt
+urls.txt
+*.err
+*.log
+err.txt
+
+# Tracked sites: your list and what each run saves
+sites/sites.json
+sites/seen.json
+sites/latest.json
+sites/status.json
+sites/ads/
+
+# Your own Claude Code permissions
+.claude/settings.local.json
+
+# Web interface: your local copy is private, the fictional sample CVs are not
+interface/real/
+interface/COPY_TASK.md
+!interface/demo/cvs/*.pdf
